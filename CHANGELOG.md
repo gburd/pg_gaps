@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-01)
 
 **Updating from 0.1.0.**  Install the 0.2.0 package.  Then close every
 existing connection (restart the server, or at least restart connection
