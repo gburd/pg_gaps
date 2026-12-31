@@ -21,8 +21,3 @@ ENHANCEMENTS, OR MODIFICATIONS.
 This is the PostgreSQL License, the license under which PostgreSQL itself is
 released.  pg_gaps links against and derives idioms from PostgreSQL and is
 distributed under the same terms.
-
----
-
-Vendored dependency: vendor/sm.c and vendor/sm.h (sparsemap) are included under
-their own upstream license; see the header of those files.

@@ -1910,7 +1910,8 @@ gibbs_pool(gchain *g, double *marg, int *map)
 /*
  * Sample one component: nloc variables with cardinalities card[], reduced
  * factors fs[0..nf).  Runs GX_CHAINS chains in turn, each with a burn-in
- * of env->samples / 10 sweeps and then env->samples sweeps.  Writes the
+ * of env->samples / 10 sweeps, but never fewer than GX_MIN_BURNIN, and
+ * then env->samples sweeps.  Writes the
  * pooled marginals, flattened in local order, into marg, each variable's
  * most probable pooled value into map, and the chains' disagreement into
  * c->spread.  Returns GX_ENOTPOS if a factor has a zero entry, GX_ETOOBIG
@@ -1922,7 +1923,17 @@ gibbs(ctx *c, int nloc, const int *card, factor *fs, int nf, uint64_t seed,
 	  double *marg, int *map)
 {
 	gchain		g;
+	/*
+	 * A chain must settle before its sweeps count, so burn-in has a floor:
+	 * samples / 10 is 0 for the small sample counts the GUC allows (1 to 9),
+	 * which would start every estimate from the chain's dispersed, biased
+	 * initial state.  The floor stays far under env->samples' INT_MAX / 2
+	 * cap, so burnin + samples still fits an int.
+	 */
 	int			burnin = c->env->samples / 10;
+
+	if (burnin < GX_MIN_BURNIN)
+		burnin = GX_MIN_BURNIN;
 
 	memset(&g, 0, sizeof(g));
 	g.c = c;

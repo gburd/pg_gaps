@@ -170,7 +170,10 @@
             pgmpy = pgmpyFor devPg;
 
             # The standalone engine against brute force, plain, with ASan and
-            # UBSan, and with every cache key forced to collide.
+            # UBSan, and with every cache key forced to collide.  Seed 1 is
+            # fixed: a flake check is a pure function of its inputs, and it is
+            # the reproducer to bisect with.  CI varies the seed per run to
+            # cover networks beyond seed 1's sequence.
             engine = pkgs.runCommand "pg_gaps-engine"
               { nativeBuildInputs = [ pkgs.clang ]; } ''
               CC=clang bash ${src}/test/engine/run.sh 1 20000

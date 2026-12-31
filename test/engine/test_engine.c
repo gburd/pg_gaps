@@ -1157,6 +1157,70 @@ check_gibbs_seed(void)
 }
 
 /*
+ * A small gaps.samples still runs a burn-in.  burn-in is samples / 10,
+ * which rounds to 0 for the 1-to-9 the GUC allows, so without the
+ * GX_MIN_BURNIN floor each chain would count sweeps taken from its
+ * dispersed start.  On a weakly coupled chain of 20 binary variables the
+ * chains agree (no GX_ENOMIX) even at samples 9, so the estimate is
+ * accepted; with the floor it stays near exact rather than start-biased.
+ * The tolerance is loose: this pins that burn-in ran and the small-sample
+ * path works, not a convergence rate.
+ */
+static void
+check_gibbs_burnin(void)
+{
+	uint64_t	cseed = 1;
+	enum { N = 20 };
+	int			card[N],
+				ev[N],
+				par[N];
+	double		pr[2] = {0.5, 0.5},
+				weak[4] = {0.55, 0.45, 0.45, 0.55};
+	gx_cpt		cpts[N];
+	gx_bn		bn = {N, card, ev, N, cpts};
+	gx_env		g = env;
+	gx_result	r,
+				exact;
+	int			rc;
+
+	for (int v = 0; v < N; v++)
+	{
+		card[v] = 2;
+		ev[v] = -1;
+		par[v] = v - 1;
+	}
+	cpts[0] = (gx_cpt) {0, 0, NULL, pr, NULL};
+	for (int v = 1; v < N; v++)
+		cpts[v] = (gx_cpt) {v, 1, &par[v], weak, NULL};
+
+	if (gx_infer(&env, &bn, &exact) != GX_OK)
+		FAIL("gibbs burnin: exact failed");
+	g.samples = 9;				/* samples / 10 = 0; the floor still burns in */
+	g.seed = 1;
+	g.sample_always = 1;
+	rc = gx_infer(&g, &bn, &r);
+	if (rc != GX_OK)
+		FAIL("gibbs burnin: samples 9 returned %d (spread %g)", rc, r.spread);
+	for (int v = 0; v < N; v++)
+	{
+		double		sum = 0;
+
+		for (int x = 0; x < 2; x++)
+		{
+			if (fabs(M(&r, v, x) - M(&exact, v, x)) > 0.1)
+				FAIL("gibbs burnin: var %d value %d: %.3f, exact %.3f",
+					 v, x, M(&r, v, x), M(&exact, v, x));
+			sum += M(&r, v, x);
+		}
+		if (fabs(sum - 1.0) > TOL)
+			FAIL("gibbs burnin: var %d sums to %.17g", v, sum);
+	}
+	free_result(&bn, &r);
+	free_result(&bn, &exact);
+	nchecks++;
+}
+
+/*
  * The fallback as a user meets it: a grid of binary variables (loopy,
  * induced width about its side) with every factor bound set too low for
  * exact.  With samples 0 that is GX_ETOOBIG; with samples set, it is
@@ -2210,6 +2274,7 @@ main(int argc, char **argv)
 	check_star(100001);
 	check_gibbs_fallback();
 	check_gibbs_seed();
+	check_gibbs_burnin();
 	check_gibbs_nomix();
 	check_counts_fixed();
 	check_param_fixed();

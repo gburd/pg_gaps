@@ -40,10 +40,14 @@
 
 /*
  * Gibbs sampling runs GX_CHAINS chains and refuses its answer when two of
- * them estimate some probability more than GX_MIX_SPREAD apart.
+ * them estimate some probability more than GX_MIX_SPREAD apart.  Each
+ * chain discards at least GX_MIN_BURNIN sweeps before it counts, so a
+ * small gaps.samples (1 to 9, where samples / 10 rounds to 0) still
+ * settles the chain before sampling.
  */
 #define GX_CHAINS	4
 #define GX_MIX_SPREAD 0.1
+#define GX_MIN_BURNIN 1000
 
 /*
  * Services the caller provides.  alloc may return NULL (the engine then
