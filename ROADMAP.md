@@ -228,6 +228,17 @@ during sampling (`CHECK_FOR_INTERRUPTS`).
 **Goal:** `SELECT ...  WHERE` over missing values, with each result row's
 probability of existing [W11 4.2].
 
+Note (2026-12-01 review): the catalog cannot yet represent a derived
+`Exist` attribute.  `gaps.attribute` requires `rel`, `attname` and
+`typname` NOT NULL, and `_attribute_check` and `_resolve` reject a
+column-less attribute, but selection and join both add an `Exist` stripe
+and deterministic factors to a derived model.  As it stands Phase 4
+forces a catalog migration mid-phase.  Settle the shape first (make `rel`
+and `attname` nullable plus an `attribute.kind` of `'column'` or
+`'exist'`, or a derived-model object tied to the deferred Q8 handle),
+write it into DESIGN.md, and ship it in 0.3.0's update edge so the
+migration is planned, not discovered.
+
 Delivers:
 - Selection over the model: `Exist` stripe and factors.  `Exist` is
   deterministic and is computed from each world, never sampled.
@@ -289,7 +300,14 @@ COMMITTED a concurrent commit can make its steps disagree.  It detects
 the case it can see (a mapped parent row with no entity) and recommends
 REPEATABLE READ (doc/DESIGN.md, "Snapshots"); **open**: grounding under
 one snapshot at any isolation level, which needs the reads in C over SPI
-with one registered snapshot, and fits with moving the assembly there.  Then costs for every SRF from model
+with one registered snapshot, and fits with moving the assembly there.
+Moving assembly to C also lifts the one-call ceiling (2^26 variables or
+parent links, 1 GB per array, 134M cells; the cause of the EM
+late-failure noted under Phase 2's status) by streaming instead of
+building PL/pgSQL arrays.  Keep the grounder glue-side (a
+`gaps_ground.c` producing a `gx_bn`): the engine in `src/engine` stays
+free of PostgreSQL headers, so the standalone and sanitizer tests keep
+working (2026-12-01 review).  Then costs for every SRF from model
 statistics (component sizes, distinct evidence signatures), so plans are
 reasonable without hints.  A custom scan only if a measurement shows the
 SRF form costs something real; otherwise this phase closes with that
@@ -390,7 +408,69 @@ checklist requires, sanitizer and fuzz jobs for the C core, and a
 coverage gate.  Decide `trusted` after a security review (default stays
 untrusted).
 
+From the 2026-12-01 review, cheap steps that need not wait for SGML:
+- A flat `doc/REFERENCE.md`: every public function (signature, args,
+  returns) and a settings table for the five GUCs with default and
+  range.  `gaps.share_components` and `gaps.seed` are documented nowhere
+  a user looks; the README discusses sampling without naming
+  `gaps.seed`.  The ~25 functions live only in the design doc and by
+  example.
+- A `SECURITY.md` saying where to report a vulnerability.
+- A `packaging/README.md` recording the decision that distro recipes
+  (.rpm/.deb/.apk) stay out of the repo: a PGXS extension builds
+  per-distro-per-major, which is PGDG's and PGXN's job, not repo recipes
+  that go stale each PG minor.  PGXN plus a PGDG request if adoption
+  warrants is the channel.
+- CI coverage gaps the review found: no non-C locale leg (the class of
+  the `bins` bug, caught only at release), pgmpy runs on one major
+  (array unpacking differs per major), and no bounded scale smoke test
+  for composites and aggregating slots (only hand-worked examples and
+  by-hand bench runs cover them).  A binary `pg_upgrade` leg belongs in
+  the PGDG matrix, not the single-major flake.
+
 ---
+
+## Smaller items (2026-12-01 whole-project review)
+
+Verified findings not tied to one phase, cheapest first.  None is a
+reachable wrong answer today; each is a latent risk or a scaling cost.
+
+- **Sharing cache is a fixed 1024-bucket table** (`src/engine/gx.c`,
+  ~2159).  When components are distinct (the realistic low-sharing case
+  that grounding over millions of rows produces), chains grow to
+  D / 1024 and each miss walks the chain with a full-key `memcmp`, so
+  lookup is O(D^2 / 1024): a scaling cliff exactly where sharing turns
+  off.  Size the table from `out->ncomp` (known after grouping) or grow
+  on load factor; `e->hash` is already stored, so rehash is mechanical.
+  Perf only.  Measure the crossover first.
+- **EM's E-step runs a per-variable marginal down-pass it discards**
+  (`solve`, ~1551; `gx_expected_counts` reads only `e->fam`/`e->logz`).
+  Guard it with `so->fam != NULL` to skip the marginal loop; roughly
+  halves the E-step on hub components.  Measure first.
+- **Restricted-call closure is O(factors^2)** (`_ground_closure`,
+  `_closure_edge`).  Each round re-probes every factor edge of the whole
+  model with two inserts, even edges whose frontier did not grow (a
+  40-factor chain restricted to 2 variables ran ~3000 EXECUTEs, 1.4 s).
+  Drive the loop from the last round's new entities so cost tracks the
+  component reached, not the model size.
+- **Parent-combination counts use `exp(sum(ln(card)))::bigint`**
+  (`_cpt_check`, `learn_cpts`), which is not exact for large products
+  and feeds the CPT-length check.  Bounded today by the cell limits, so
+  no reachable wrong answer, but a wrong-answer path waiting on a limit
+  change.  Replace with an exact saturating-`bigint` product helper.
+- **Gibbs cache key is the raw double bit pattern of reduced factors**
+  (`build_key`, ~2197).  Only bit-identical factors share; never wrong,
+  but any future factor source that computes equal probabilities a
+  different way misses.  Document the bit-equality requirement at
+  `build_key`; quantize only if a measured workload shows misses.
+- **Error messages echo the declared domain** (`pg_gaps--0.2.0.sql`,
+  ~1727, ~1738).  The caller owns the model, so it is not a third-party
+  leak, but the strings reach the server log, where a reader may lack
+  model access.  Decide whether the no-model-contents rule covers domain
+  values in errors; if so, gate them behind DETAIL or drop them.
+- **Phase 9 diagnostics (`explain`, `factor_report`) must get the same
+  no-contents check the errors get**, since mutual information, KL and
+  log-odds are functions of the CPTs.  Note it where Phase 9 is built.
 
 ## Declined
 
