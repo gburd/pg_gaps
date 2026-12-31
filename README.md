@@ -10,9 +10,10 @@ with each other and with the values that are present.  Queries return the
 distribution of each missing value, or the most likely completion of
 each row, computed by exact inference conditioned on the data you have.
 
-**Status: 0.1.0, the first release.**  The model catalog, exact
-inference, learning (counts with Dirichlet priors, and EM), restricted
-queries, parameterised and composite models are built and tested.
+**Status: released (see `CHANGELOG.md` for the current version).**  The
+model catalog, exact inference, learning (counts with Dirichlet priors,
+and EM), restricted queries, parameterised and composite models are built
+and tested.
 Probabilistic selection, projection and joins (`select_rows` and
 friends) are not yet; `ROADMAP.md` lists what is next and
 `doc/DESIGN.md` describes the data model and how it maps onto
