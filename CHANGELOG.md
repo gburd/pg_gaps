@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.2.1 (2026-12-01)
+
+A bug fix and two documentation fixes; no SQL object changed from 0.2.0.
+
+**Updating from 0.2.0.**  Install the 0.2.1 package (close existing
+connections or restart, as for any library change), then run
+`ALTER EXTENSION pg_gaps UPDATE;` in each database that has the
+extension.  The update script only advances the recorded version so it
+matches the 0.2.1 library, which refuses to run under an older catalog.
+Models are untouched.
+
+Gibbs sampling now discards at least 1000 burn-in sweeps per chain,
+whatever `gaps.samples` is.  The burn-in had been `gaps.samples / 10`,
+which rounds to 0 for the 1 to 9 the setting allows, so a chain would
+count sweeps taken from its dispersed starting state; the pooled estimate
+was then start-biased (measured at 0.019 against exact at `gaps.samples`
+9 on a weakly coupled chain, versus 0.017 with a burn-in), and the
+convergence check does not catch it because the chains still agree.  The
+default `gaps.samples` of 0 (never sample) is unaffected.
+
+The README no longer pins a stale version in its status line (it points
+at this file), and LICENSE no longer lists a vendored sparsemap file
+(vendor/sm.c) that this project never had.  The engine's CI test now
+seeds its random networks from the clock rather than a frozen seed, so
+runs cover networks beyond one fixed sequence; the flake check keeps
+seed 1 as the reproducer.
+
 ## 0.2.0 (2026-12-01)
 
 **Updating from 0.1.0.**  Install the 0.2.0 package.  Then close every
