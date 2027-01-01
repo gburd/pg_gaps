@@ -29,6 +29,7 @@ set -euo pipefail
 libdir="${1:?usage: inplace.sh LIBDIR EXTDIR}"
 extdir="${2:?usage: inplace.sh LIBDIR EXTDIR}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+target="$(sed -n "s/^default_version *= *'\(.*\)'/\1/p" "$here/../../pg_gaps.control")"
 sudo=
 if [ ! -w "$libdir" ] || [ ! -w "$extdir" ]; then
 	sudo="sudo -n"
@@ -89,14 +90,14 @@ check_inplace() {
 	# The package update: the 0.2.0 library replaces the old one.
 	put "$work/new.so" "$libdir/pg_gaps.so"
 	if out="$(psql -X -q -d "$db" -c "SELECT count(*) FROM gaps.marginals('given')" 2>&1)"; then
-		fail "$ver in place: the 0.2.0 library ran under the 0.1.0 SQL"
+		fail "$ver in place: the $target library ran under the 0.1.0 SQL"
 	fi
-	grep -q "pg_gaps library 0.2.0 is loaded but the extension's SQL is 0.1.0" <<<"$out" ||
+	grep -q "pg_gaps library $target is loaded but the extension's SQL is 0.1.0" <<<"$out" ||
 		fail "$ver in place: unexpected error for a version mismatch: $out"
 
 	psql_q -d "$db" -c "ALTER EXTENSION pg_gaps UPDATE"
-	[ "$(psql_q -d "$db" -At -c "$version_q")" = 0.2.0 ] ||
-		fail "$ver in place: ALTER EXTENSION pg_gaps UPDATE did not reach 0.2.0"
+	[ "$(psql_q -d "$db" -At -c "$version_q")" = "$target" ] ||
+		fail "$ver in place: ALTER EXTENSION pg_gaps UPDATE did not reach $target"
 	psql_q -d "$db" -At -c "$marginals_q" >"$work/after"
 	if ! cmp -s "$work/before" "$work/after"; then
 		diff "$work/before" "$work/after" | head -20 >&2
